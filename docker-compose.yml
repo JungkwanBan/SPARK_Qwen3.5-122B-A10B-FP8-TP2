@@ -1,0 +1,122 @@
+services:
+  head:
+    build: .
+    image: vllm-spark:qwen3.5-fp8
+    container_name: vllm-qwen3.5-122b-fp8-head
+    profiles: ["head"]
+    network_mode: host
+    ipc: host
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - VLLM_USAGE_SOURCE=production
+      - TORCH_MATMUL_PRECISION=high
+      - PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+      # Multi-node networking (200Gbps RoCE)
+      - VLLM_HOST_IP=${HEAD_ROCE_IP}
+      - RAY_NODE_IP_ADDRESS=${HEAD_ROCE_IP}
+      - RAY_OVERRIDE_NODE_IP_ADDRESS=${HEAD_ROCE_IP}
+      - NCCL_SOCKET_IFNAME=${ROCE_IF_NAME}
+      - GLOO_SOCKET_IFNAME=${ROCE_IF_NAME}
+      - UCX_NET_DEVICES=${ROCE_IF_NAME}
+      - NCCL_IB_HCA=${IB_HCA_NAME}
+      - NCCL_IB_DISABLE=0
+      - NCCL_DEBUG=INFO
+      - RAY_DEDUP_LOGS=0
+      - RAY_memory_monitor_refresh_ms=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - ${MODEL_PATH}:/models/Qwen3.5-122B-A10B-FP8:ro
+      - ./.cache/vllm:/root/.cache/vllm
+      - /sys/class/infiniband:/sys/class/infiniband:ro
+    devices:
+      - /dev/infiniband:/dev/infiniband
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        ray start --head --port=${RAY_PORT} \
+          --node-ip-address=${HEAD_ROCE_IP} \
+          --dashboard-host=0.0.0.0 \
+          --disable-usage-stats
+
+        echo "Waiting for worker node to join..."
+        while true; do
+          ALIVE=$$(python3 -c "import ray; ray.init(address='auto'); print(len(ray.nodes()))" 2>/dev/null || echo 1)
+          if [ "$$ALIVE" -ge 2 ]; then
+            echo "Worker joined! Starting vLLM..."
+            break
+          fi
+          sleep 5
+        done
+
+        vllm serve /models/Qwen3.5-122B-A10B-FP8 \
+          --served-model-name Qwen/Qwen3.5-122B-A10B-FP8 \
+          --tensor-parallel-size 2 \
+          --distributed-executor-backend ray \
+          --max-model-len ${MAX_MODEL_LEN} \
+          --max-num-seqs ${MAX_NUM_SEQS} \
+          --gpu-memory-utilization ${GPU_MEMORY_UTILIZATION} \
+          --swap-space ${SWAP_SPACE} \
+          --max-num-batched-tokens ${MAX_NUM_BATCHED_TOKENS} \
+          --trust-remote-code \
+          --host 0.0.0.0 \
+          --port ${HOST_PORT} \
+          --dtype auto \
+          --enable-chunked-prefill \
+          --enable-prefix-caching \
+          --reasoning-parser qwen3
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    restart: unless-stopped
+
+  worker:
+    build: .
+    image: vllm-spark:qwen3.5-fp8
+    container_name: vllm-qwen3.5-122b-fp8-worker
+    profiles: ["worker"]
+    network_mode: host
+    ipc: host
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      # Multi-node networking (200Gbps RoCE)
+      - VLLM_HOST_IP=${WORKER_ROCE_IP}
+      - RAY_NODE_IP_ADDRESS=${WORKER_ROCE_IP}
+      - RAY_OVERRIDE_NODE_IP_ADDRESS=${WORKER_ROCE_IP}
+      - NCCL_SOCKET_IFNAME=${ROCE_IF_NAME}
+      - GLOO_SOCKET_IFNAME=${ROCE_IF_NAME}
+      - UCX_NET_DEVICES=${ROCE_IF_NAME}
+      - NCCL_IB_HCA=${IB_HCA_NAME}
+      - NCCL_IB_DISABLE=0
+      - NCCL_DEBUG=INFO
+      - RAY_memory_monitor_refresh_ms=0
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      - ${MODEL_PATH}:/models/Qwen3.5-122B-A10B-FP8:ro
+      - ./.cache/vllm:/root/.cache/vllm
+      - /sys/class/infiniband:/sys/class/infiniband:ro
+    devices:
+      - /dev/infiniband:/dev/infiniband
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        ray start --address=${HEAD_ROCE_IP}:${RAY_PORT} \
+          --node-ip-address=${WORKER_ROCE_IP} \
+          --block
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    restart: unless-stopped
