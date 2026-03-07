@@ -61,7 +61,7 @@ RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
     uv pip install nvidia-nvshmem-cu13 "apache-tvm-ffi<0.2"
 
 # ---- Clone FlashInfer (upstream) ----
-ARG FLASHINFER_REF=main
+ARG FLASHINFER_REF=v0.6.1
 ARG FLASHINFER_REPO=https://github.com/flashinfer-ai/flashinfer.git
 
 RUN --mount=type=cache,id=git-flashinfer,target=/git-cache/flashinfer \
@@ -200,6 +200,30 @@ RUN cd / && \
 # 2. Qwen3.5 MoE rope validation fix (transformers 5.x uses | operator on sets)
 COPY patches/qwen3_5_moe_rope_fix.py /tmp/
 RUN python3 /tmp/qwen3_5_moe_rope_fix.py
+
+# 3. AOT compile cache serialization fix (torch.fx.Node pickling)
+COPY patches/aot_cache_fix.patch /tmp/
+RUN cd / && \
+    (patch -p1 --dry-run < /tmp/aot_cache_fix.patch &>/dev/null && \
+     patch -p1 < /tmp/aot_cache_fix.patch && \
+     echo "Applied AOT cache fix patch." || \
+     echo "AOT cache fix patch not applicable, skipping.")
+
+# 4. Force nogds=True for GB10 (no GDS support)
+COPY patches/nogds_force.patch /tmp/
+RUN cd / && \
+    (patch -p1 --dry-run < /tmp/nogds_force.patch &>/dev/null && \
+     patch -p1 < /tmp/nogds_force.patch && \
+     echo "Applied nogds force patch." || \
+     echo "nogds force patch not applicable, skipping.")
+
+# 5. GB10 MoE tuning configs (E=256,N=512 and E=512,N=512)
+COPY patches/moe_config_e256.json /usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/fused_moe/configs/E=256,N=512,device_name=NVIDIA_GB10,dtype=fp8_w8a8,block_shape=[128,128].json
+COPY patches/moe_config_e512.json /usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/fused_moe/configs/E=512,N=512,device_name=NVIDIA_GB10,dtype=fp8_w8a8,block_shape=[128,128].json
+
+# 6. SM121 compatibility patches (is_blackwell_class, nvfp4 split, TRITON_PTXAS)
+COPY patches/apply_sm121_patches.py /tmp/
+RUN python3 /tmp/apply_sm121_patches.py
 
 # Remove incompatible triton-kernels if present
 RUN uv pip uninstall triton-kernels 2>/dev/null || true
