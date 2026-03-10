@@ -165,7 +165,7 @@ RUN --mount=type=bind,from=flashinfer-builder,source=/workspace/wheels,target=/m
     uv pip install /mount/wheels/*.whl
 
 # ---- Install vLLM nightly (cu130 / aarch64) ----
-ARG VLLM_VERSION="vllm==0.16.1rc1.dev75+ge3691988d.cu130"
+ARG VLLM_VERSION="vllm==0.17.0rc1.dev212+gc88510083.cu130"
 RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
     pip install "${VLLM_VERSION}" \
       --index-url https://wheels.vllm.ai/nightly/cu130 \
@@ -175,11 +175,17 @@ RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
       --quiet
 
 # ---- Runtime dependencies ----
+# Install vLLM deps automatically, excluding torch/torchvision/torchaudio (NGC provides these)
 RUN --mount=type=cache,id=uv-cache,target=/root/.cache/uv \
-    uv pip install \
+    DEPS=$(pip show vllm 2>/dev/null | grep ^Requires | sed 's/Requires: //' | tr ',' '\n' | \
+      sed 's/^ *//;s/ *$//' | grep -v -E '^(torch|torchvision|torchaudio|flashinfer)' | \
+      tr '\n' ' ') && \
+    echo "Installing vLLM deps: $DEPS" && \
+    uv pip install $DEPS \
       ray[default] \
       fastsafetensors \
-      nvidia-nvshmem-cu13
+      nvidia-nvshmem-cu13 \
+      uvloop
 
 # ---- Qwen3.5 MoE compatibility ----
 ARG TRANSFORMERS_VER=5.2.0

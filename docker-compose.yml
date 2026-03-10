@@ -46,8 +46,8 @@ services:
 
         echo "Waiting for worker node to join..."
         while true; do
-          ALIVE=$$(python3 -c "import ray; ray.init(address='auto'); print(len(ray.nodes()))" 2>/dev/null || echo 1)
-          if [ "$$ALIVE" -ge 2 ]; then
+          NODE_COUNT=$$(ray status 2>/dev/null | grep -c 'node_' || echo 0)
+          if [ "$$NODE_COUNT" -ge 2 ]; then
             echo "Worker joined! Starting vLLM..."
             break
           fi
@@ -61,7 +61,6 @@ services:
           --max-model-len ${MAX_MODEL_LEN} \
           --max-num-seqs ${MAX_NUM_SEQS} \
           --gpu-memory-utilization ${GPU_MEMORY_UTILIZATION} \
-          --swap-space ${SWAP_SPACE} \
           --max-num-batched-tokens ${MAX_NUM_BATCHED_TOKENS} \
           --trust-remote-code \
           --host 0.0.0.0 \
