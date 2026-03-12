@@ -1,5 +1,8 @@
 # vLLM + Qwen3.5-122B-A10B-FP8 on NVIDIA DGX Spark
 
+> **This repository has been archived and consolidated into [spark_vllm_docker](https://github.com/JungkwanBan/spark_vllm_docker).**
+> All future updates will be made in the unified repository.
+
 [한국어](README.ko.md)
 
 Serve **Qwen/Qwen3.5-122B-A10B-FP8** across two NVIDIA DGX Spark nodes using vLLM with Ray-based tensor parallelism over a 200 Gbps RoCE interconnect.

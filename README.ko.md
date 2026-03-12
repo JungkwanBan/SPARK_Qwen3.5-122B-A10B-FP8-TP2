@@ -1,5 +1,8 @@
 # vLLM + Qwen3.5-122B-A10B-FP8 on NVIDIA DGX Spark
 
+> **이 리포지토리는 [spark_vllm_docker](https://github.com/JungkwanBan/spark_vllm_docker)로 통합되었습니다.**
+> 향후 업데이트는 통합 리포지토리에서 진행됩니다.
+
 [English](README.md)
 
 두 대의 NVIDIA DGX Spark 노드에서 **Qwen/Qwen3.5-122B-A10B-FP8** 모델을 200Gbps RoCE 인터커넥트 기반 Ray 텐서 병렬화로 서빙합니다.
